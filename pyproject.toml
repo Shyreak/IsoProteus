@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "isoproteus"
+version = "0.1.0"
+description = "IsoProteus: ab initio deep learning prediction of multiple coding isoforms per gene from DNA sequence"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+readme = "README.md"
+dependencies = [
+    "numpy",
+    "scipy",
+    "torch>=2.1",
+    "xgboost>=2.0",
+    "scikit-learn",
+    "pysam",
+    "pyfaidx",
+    "openspliceai",      # architecture of the frozen SpliceAI-10k Stage 1
+    "transformers",      # ESM-2 (stage B)
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["isoproteus*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

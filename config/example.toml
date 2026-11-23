@@ -1,0 +1,34 @@
+# IsoProteus run configuration. Relative paths are resolved against the directory of this file.
+# Every [paths] entry can be overridden with ISOPROTEUS_<KEY> and every [weights] entry with ISOPROTEUS_WEIGHT_<KEY>.
+# The [weights] entries assume the release weights were unpacked into ../weights (see README, "Weights").
+
+[paths]
+genome_fasta   = "../data/GRCh38.primary_assembly.genome.fa"           # needs a .fai index
+gencode_gtf    = "../data/gencode.v49.annotation.gtf.gz"
+refseq_gtf     = "../data/GCF_000001405.40_GRCh38.p14_genomic.gtf.gz"  # evaluation only (GENCODE U RefSeq NM_)
+gtex_junctions = "../data/junctions.bgz"                               # training labels only (Snaptron, bgzip + tabix)
+work_dir       = "../work/human"
+
+[run]
+window_rule = "mane"          # "canonical" for annotations without MANE tags (e.g. mouse GENCODE)
+chroms      = ["chr21", "chr22"]
+workers     = 8
+
+[weights]
+stage1_spliceai10k = "../weights/stage1_spliceai10k.pt"
+encoder_base       = "../weights/encoder_base.pt"
+encoder_usage      = "../weights/encoder_usage.pt"
+event_usage_head   = "../weights/event_usage_head.pt"
+chain_decoder      = "../weights/chain_decoder.pt"
+chain_decoder_init = "../weights/chain_decoder_init.pt"     # training only
+cds_decoder        = "../weights/cds_decoder.pt"
+orf_ranker         = "../weights/orf_ranker.json"
+orf_tables         = "../weights/orf_tables.pkl"
+stage_a            = ["../weights/stage_a_f0.pt", "../weights/stage_a_f1.pt", "../weights/stage_a_f2.pt",
+                      "../weights/stage_a_f3.pt", "../weights/stage_a_f4.pt"]
+stage_b_heads      = ["../weights/stage_b_head_f0.pt", "../weights/stage_b_head_f1.pt", "../weights/stage_b_head_f2.pt",
+                      "../weights/stage_b_head_f3.pt", "../weights/stage_b_head_f4.pt"]
+stage_b_boosters   = ["../weights/stage_b_booster_seed1.json", "../weights/stage_b_booster_seed2.json",
+                      "../weights/stage_b_booster_seed3.json"]
+calibration        = "../weights/calibration.pkl"
+esm_model          = "facebook/esm2_t33_650M_UR50D"   # Hugging Face id or a local copy
