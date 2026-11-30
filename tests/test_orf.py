@@ -32,3 +32,28 @@ def test_candidates_toy(tmp_path):
     assert len(rows) <= orf.MAX_CAND and rows[0][0][2] == 0          # longest first (len_rank 0)
     keys = [k for _, k in rows]
     assert ("chrT", "+", ((2501, d - 1), (a + 1, a + 93))) in keys   # the planted ATG .. TGA ORF
+
+
+def test_orf_fast_rows_match_candidates(tmp_path):
+    """orf_fast.chain_rows gives the feature rows and ORFs of orf.candidates (random toy tables)."""
+    from isoproteus import orf_fast
+    rng = np.random.default_rng(1)
+    seq = "".join(rng.choice(list("ACGT"), 6000))
+    fa = tmp_path / "toy.fa"; fa.write_text(">chrT\n" + seq + "\n")
+    codons = [a + b + c for a in "ACGT" for b in "ACGT" for c in "ACGT"]
+    tables = {"pwm": [{b: float(rng.normal()) for b in "ACGT"} for _ in range(11)],
+              "codon": {k: float(rng.normal()) for k in codons}}
+    old = os.environ.get("ISOPROTEUS_GENOME_FASTA")
+    genome.configure(str(fa))
+    try:
+        for strand in ("+", "-"):
+            key = ("chrT", strand, ((2600, 2799), (3000, 3299)))
+            ref = orf.candidates(key, tables)
+            ex = orf.stub_exons(key)
+            got = orf_fast.chain_rows(key, genome.spliced("chrT", strand, ex), tables, orf_fast._codon_table(tables["codon"]))
+            assert ref and got is not None and len(got[1]) == len(ref)
+            assert np.allclose(got[0], np.array([r for r, _ in ref], np.float32), rtol=1e-5, atol=1e-5)
+            assert [orf.to_genomic(got[2], strand, i, j) for i, j in got[1]] == [k[2] for _, k in ref]
+    finally:
+        if old:
+            genome.configure(old)

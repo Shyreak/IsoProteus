@@ -7,6 +7,8 @@
   eu          event-usage inputs (no reads at inference) and per-intron scores                         -> eud_<c>, eupair_<c>
   all         the five steps in order
 Usage: python scripts/decode.py <step> --config cfg.toml [--chroms ...] [--workers n] [--beam b] [--keep k]
+       [--device cuda --gpu-procs 2]   chains and cds on the GPU (batched beam search, same search as on the CPU)
+The orf step uses orf_fast (same candidates, features and output as orf.convert_chains, one FASTA read per locus).
 """
 import os
 import sys
@@ -22,15 +24,18 @@ STEPS = ("chains", "orf", "cds_tokens", "cds", "eu")
 def step_chains(cfg, wd, c, a):
     from isoproteus.decoder.decode import decode_loci
     loci = load_loci(wd, c)
-    res = decode_loci(loci, cfg.weight("chain_decoder"), beam=a.beam or 128, keep=a.keep or 128, workers=cfg.workers, log=log)
+    gpu = bool(a.device) and a.device.startswith("cuda")
+    res = decode_loci(loci, cfg.weight("chain_decoder"), beam=a.beam or 128, keep=a.keep or 128,
+                      workers=a.gpu_procs if gpu else cfg.workers, threads=1 if gpu else 2, log=log,
+                      device=a.device if gpu else "cpu")
     wd.save(res, "chains", c)
     log(c, f"{sum(len(v) for v in res.values()):,} chains")
 
 
 def step_orf(cfg, wd, c, a):
-    from isoproteus import orf
+    from isoproteus import orf, orf_fast
     orf.configure(cfg.weight("orf_ranker"), cfg.weight("orf_tables"))
-    orf.convert_chains(wd, c, workers=cfg.workers)
+    orf_fast.convert_chains(wd, c, workers=cfg.workers)
 
 
 def step_cds_tokens(cfg, wd, c, a):
@@ -43,7 +48,10 @@ def step_cds_tokens(cfg, wd, c, a):
 
 def step_cds(cfg, wd, c, a):
     from isoproteus.cds_decoder import decode
-    decode.decode_chrom(wd, c, cfg.weight("cds_decoder"), beam=a.beam or 64, keep=a.keep or 64, workers=cfg.workers)
+    gpu = bool(a.device) and a.device.startswith("cuda")
+    decode.decode_chrom(wd, c, cfg.weight("cds_decoder"), beam=a.beam or 64, keep=a.keep or 64,
+                        workers=a.gpu_procs if gpu else cfg.workers, threads=1 if gpu else 2,
+                        device=a.device if gpu else "cpu")
 
 
 def step_eu(cfg, wd, c, a):
@@ -57,6 +65,7 @@ def main():
     ap.add_argument("step", choices=STEPS + ("all",))
     ap.add_argument("--beam", type=int); ap.add_argument("--keep", type=int)
     ap.add_argument("--with-truth", action="store_true"); ap.add_argument("--device")
+    ap.add_argument("--gpu-procs", type=int, default=2, help="processes sharing the GPU for chains / cds (--device cuda)")
     ap.add_argument("--force", action="store_true", help="recompute existing outputs")
     a = ap.parse_args()
     cfg, wd, chroms = setup(a)

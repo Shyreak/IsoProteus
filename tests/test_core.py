@@ -108,3 +108,20 @@ def test_chain_decoder_train_and_decode():
     assert out and all(len(v) == 4 for v in out.values())
     for ch in out:
         assert all(b_ - a_ >= 30 for a_, b_ in ch)
+
+
+def test_chain_decoder_grouped_matches_per_query():
+    """Grouped batched beam search (GPU path, run here on the CPU) gives the pools of decode_locus."""
+    from isoproteus.decoder.beam_batched import decode_group
+    from isoproteus.decoder.decode import decode_locus
+    from isoproteus.decoder.model import ChainDecoder
+    torch.manual_seed(0)
+    dec = ChainDecoder(K=4).eval()
+    loci = [toy_locus(np.random.default_rng(s), n_left=4 + s, n_right=5 + s) for s in range(3)]
+    with torch.no_grad():
+        ref = [decode_locus(dec, toy_locus(np.random.default_rng(s), n_left=4 + s, n_right=5 + s), beam=4, keep=4) for s in range(3)]
+        got = decode_group(dec, loci, torch.device("cpu"), beam=4, keep=4)
+    for r, g in zip(ref, got):
+        assert r and set(r) == set(g)
+        for ch in r:
+            assert np.allclose(np.asarray(r[ch], float), np.asarray(g[ch], float), rtol=1e-4, atol=1e-5)

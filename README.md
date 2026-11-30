@@ -105,7 +105,7 @@ Each step writes per-chromosome files into `work_dir` and skips outputs that alr
 C=config/my_run.toml
 python scripts/make_windows.py   --config $C                 # gene regions (rule protein_coding | mane | canonical)
 python scripts/build_features.py --config $C                 # encoders; GPU recommended
-python scripts/decode.py all     --config $C --workers 16    # both decoders, ORF step (CPU)
+python scripts/decode.py all     --config $C --workers 16 --device cuda   # both decoders on the GPU, ORF step (CPU)
 python scripts/rank.py rows      --config $C                 # candidate union and ranker features (CPU)
 python scripts/rank.py stage_a   --config $C
 python scripts/rank.py stage_b   --config $C                 # ESM-2; GPU recommended
@@ -118,8 +118,11 @@ threshold of the predicted chromosomes, `shipped` is the chromosome 19 threshold
 and a number sets it directly. The TSV lists every candidate scored by stage B with its margin and probability at full
 precision.
 
-Runtime: the CPU decoding steps take about 70 minutes per chromosome with 40 workers. `build_features` and stage B
-should run on a GPU.
+Runtime: with `--device cuda` the two decoders run a batched beam search on one GPU (loci decoded together in groups,
+`--gpu-procs` processes, 2 by default) and give the same candidates as the CPU search up to floating-point ties. On
+chromosomes 21 and 22 with one A100 and 32 CPU workers, decoding (chains, coding decoder and ORF step) took about 3
+minutes and the whole pipeline from the genome sequence about 15 minutes. Without `--device` the decoders run on the
+CPU (about 70 minutes per chromosome with 40 workers). `build_features` and stage B should run on a GPU.
 
 **Other species.** Point `genome_fasta` and `gencode_gtf` at the species; the rule `protein_coding` needs only the
 `gene_type` of the annotation. The human weights are applied unchanged. For evaluation against RefSeq, `refseq_chrom`

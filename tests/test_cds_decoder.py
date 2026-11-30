@@ -65,3 +65,19 @@ def test_tokens_and_model(toy_genome):
     m.eval()
     out = CM.decode(m, e, torch.device("cpu"), beam=4, keep=4)
     assert TOY_CDS in out           # the only multi-exon CDS of the toy grammar
+
+
+def test_grouped_decode_matches_model_decode(toy_genome):
+    """Grouped batched CDS decoding (GPU path, run here on the CPU) gives the pools of model.decode."""
+    from isoproteus.cds_decoder import model as CM
+    from isoproteus.cds_decoder.beam_batched import decode_group
+    torch.manual_seed(0)
+    m = CM.CDSDecoder(K=4).eval()
+    with torch.no_grad():
+        ref = CM.decode(m, toy_tokens(), torch.device("cpu"), beam=4, keep=4)
+        got = decode_group(m, [toy_tokens(), toy_tokens()], torch.device("cpu"), beam=4, keep=4)
+    assert ref and TOY_CDS in ref
+    for g in got:
+        assert set(g) == set(ref)
+        for k in ref:
+            assert np.allclose(np.asarray(ref[k], float), np.asarray(g[k], float), rtol=1e-4, atol=1e-5)

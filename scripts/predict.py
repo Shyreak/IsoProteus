@@ -16,7 +16,7 @@ from isoproteus.cli import log, parser  # noqa: E402
 
 def main():
     ap = parser(__doc__)
-    ap.add_argument("--device", help="torch device for the encoders / ranker (default: cuda if available)")
+    ap.add_argument("--device", help="torch device; without it the encoders and ranker use cuda if available and the decoders run on the CPU")
     ap.add_argument("--out", help="output prefix (default: <work_dir>/prediction)")
     a = ap.parse_args()
     common = ["--config", a.config]

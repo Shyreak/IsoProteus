@@ -9,4 +9,4 @@ Pipeline (per annotated gene window and strand):
      with gradient-boosted trees, isotonic calibration and a per-gene probability threshold)
 See README.md for the order of the steps.
 """
-__version__ = "0.2.0"
+__version__ = "0.2.1"
