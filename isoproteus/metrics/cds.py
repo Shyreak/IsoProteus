@@ -76,6 +76,16 @@ def budget_cds(keys, score, spans, truth_by_gene, ks=(1, 2, 5, 10, 20, 50), cach
     return rows, top
 
 
+def expected_f1_threshold(probs):
+    """Label-free output threshold: the probability level t that maximizes the plug-in
+    expected F1 of the calibrated probabilities, E-F1(t) = 2 sum_{p >= t} p / (n(t) + sum p). Needs no annotation of the
+    predicted genome; on human it equals the chr19 threshold chosen with labels (0.26154). Returns (t, expected F1)."""
+    p = np.sort(np.asarray(list(probs), float))[::-1]; cs = np.cumsum(p); tot = p.sum()
+    last = np.r_[np.flatnonzero(np.diff(p) != 0), len(p) - 1]      # last index of each probability level (p >= level)
+    ef = 2 * cs[last] / (last + 1 + tot); i = int(np.argmax(ef))
+    return float(p[last[i]]), float(ef[i])
+
+
 def threshold_output(prob, z, spans, threshold):
     """Final output rule: per gene bucket, every CDS with calibrated probability >= threshold.
     prob, z: {cds: calibrated probability}, {cds: stage B margin}. Returns ({bucket: {cds}}, {bucket: {top-1 cds}});

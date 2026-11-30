@@ -10,7 +10,7 @@ gtex_junctions = "../data/junctions.bgz"                               # trainin
 work_dir       = "../work/human"
 
 [run]
-window_rule = "mane"          # "canonical" for annotations without MANE tags (e.g. mouse GENCODE)
+window_rule = "protein_coding"   # every protein-coding gene (training rule); "mane" = clusters with a MANE transcript, "canonical" = the same with Ensembl canonical
 chroms      = ["chr21", "chr22"]
 workers     = 8
 

@@ -22,6 +22,7 @@ def main():
     ap.add_argument("--out", default="checkpoints"); ap.add_argument("--tag"); ap.add_argument("--init")
     ap.add_argument("--epochs", type=int); ap.add_argument("--lr", type=float)
     ap.add_argument("--ss-sample", action="store_true", help="pretrain: Gumbel-sampled scheduled-sampling feed")
+    ap.add_argument("--seed", type=int, default=42, help="finetune: torch / numpy seed (default 42, the released decoder)")
     ap.add_argument("--train-chroms", nargs="+", default=TRAIN_CHROMS); ap.add_argument("--val-chrom", default=VAL_CHROM)
     a = ap.parse_args()
     cfg, wd, _ = setup(a)
@@ -38,7 +39,7 @@ def main():
         tr = [ex for c in a.train_chroms for ex in load_loci(wd, c, require_chains=True)]
         va = load_loci(wd, a.val_chrom, require_chains=True)
         T.finetune(tr, va, a.init, os.path.join(a.out, a.tag or "chain_decoder"), device(), epochs=a.epochs or 5,
-                   lr=a.lr or 1e-4, log=log)
+                   lr=a.lr or 1e-4, log=log, seed=a.seed)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ The system is given the annotated gene region and strand (as SpliceAI2): a windo
 on one strand that contains a seed transcript, extended by FLANK bp on both sides. Seed:
   rule "mane"       a MANE_Select / MANE_Plus_Clinical transcript with >= 2 exons (GENCODE human)
   rule "canonical"  a protein-coding Ensembl_canonical transcript with >= 2 exons (species without MANE, e.g. mouse)
+  rule "protein_coding"  any gene with gene_type protein_coding, without a transcript or exon-count condition
+                    (default for prediction: every annotated protein-coding gene is given)
 """
 import gzip
 from collections import defaultdict
@@ -28,7 +30,7 @@ def _attr(a, key):
 def gene_windows(gtf, chroms, rule="mane"):
     """{chrom: [{chrom, strand, c0, R}]} sorted by (c0, strand); window = [c0, c0 + R)."""
     chroms = set(chroms)
-    genes = {}; tx_gene = {}; nex = defaultdict(int); keep_tag = {}
+    genes = {}; tx_gene = {}; nex = defaultdict(int); keep_tag = {}; gtype = {}
     with _open(gtf) as fh:
         for line in fh:
             if line.startswith("#"):
@@ -39,6 +41,7 @@ def gene_windows(gtf, chroms, rule="mane"):
             a = f[8]
             if f[2] == "gene":
                 genes[_attr(a, "gene_id")] = (f[0], f[6], int(f[3]), int(f[4]))
+                gtype[_attr(a, "gene_id")] = _attr(a, "gene_type")
             elif f[2] == "transcript":
                 tid = _attr(a, "transcript_id")
                 tx_gene[tid] = _attr(a, "gene_id")
@@ -49,7 +52,10 @@ def gene_windows(gtf, chroms, rule="mane"):
             elif f[2] == "exon":
                 nex[_attr(a, "transcript_id")] += 1
     seed = defaultdict(bool)
-    for tid, g in tx_gene.items():
+    if rule == "protein_coding":
+        for g, t in gtype.items():
+            seed[g] = t == "protein_coding"
+    for tid, g in (tx_gene.items() if rule != "protein_coding" else ()):
         mane, canon = keep_tag[tid]
         if nex[tid] >= 2 and (mane if rule == "mane" else canon):
             seed[g] = True

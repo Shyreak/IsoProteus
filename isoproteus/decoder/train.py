@@ -103,9 +103,10 @@ def pretrain(train, val, out_path, device, epochs=20, lr=3e-4, ss_max=0.4, dropo
     return model
 
 
-def finetune(train, val, init_ckpt, out_prefix, device, epochs=5, lr=1e-4, eps=0.4, p_drop=0.3, log=print):
-    """Encoder-input fine-tune on the final candidate cache. Writes <out_prefix>_ep<k>.pt and _best.pt."""
-    torch.manual_seed(42); np.random.seed(42)
+def finetune(train, val, init_ckpt, out_prefix, device, epochs=5, lr=1e-4, eps=0.4, p_drop=0.3, log=print, seed=42):
+    """Encoder-input fine-tune on the final candidate cache. Writes <out_prefix>_ep<k>.pt and _best.pt.
+    seed: torch / numpy seed (42 = the released decoder)."""
+    torch.manual_seed(seed); np.random.seed(seed)
     model = load(init_ckpt, device, init_from_pretrained=True)
     log(f"finetune: params {sum(p.numel() for p in model.parameters())}, train loci {len(train)} "
         f"({sum(len(e['chains_idx']) for e in train)} chains), val {len(val)}; p_drop {p_drop} eps {eps} lr {lr}")

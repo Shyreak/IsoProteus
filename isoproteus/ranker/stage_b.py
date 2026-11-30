@@ -8,7 +8,7 @@ calibration and the per-gene probability threshold.
   XGBoost (fixed tree hyperparameters PRM, 3 seeds) on [stage A score, stage A rank, 12 protein features, head, head
   percentile]; trained on chr1-20 except chr19; chr19 genes split in halves: half A early stopping, half B calibration.
   Isotonic regression of the stage B margin on half B against the GENCODE label -> P(in GENCODE); threshold = argmax F1
-  over a quantile grid on half B (final system: 0.24908).
+  over a quantile grid on half B (released weights: 0.26154).
 Stage A scores used for training must be out of fold (stage_a.train_folds), never in-sample.
 """
 import os

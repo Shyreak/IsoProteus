@@ -1,5 +1,5 @@
 """Step 0: gene windows (annotated gene clusters with a seed transcript, +-1 kb, per strand).
-Usage: python scripts/make_windows.py --config cfg.toml [--chroms ...] [--rule mane|canonical]
+Usage: python scripts/make_windows.py --config cfg.toml [--chroms ...] [--rule protein_coding|mane|canonical]
 Output: <work_dir>/windows_<chrom>.pkl
 """
 import os
@@ -12,7 +12,7 @@ from isoproteus.cli import log, parser, setup  # noqa: E402
 
 def main():
     ap = parser(__doc__)
-    ap.add_argument("--rule", choices=["mane", "canonical"], help="seed rule (default: [run] window_rule)")
+    ap.add_argument("--rule", choices=["mane", "canonical", "protein_coding"], help="seed rule (default: [run] window_rule)")
     a = ap.parse_args()
     cfg, wd, chroms = setup(a)
     W = annotation.gene_windows(cfg.gencode_gtf, chroms, a.rule or cfg.window_rule)

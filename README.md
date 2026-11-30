@@ -20,7 +20,7 @@ gene region (DNA sequence + strand)
   v  union of both candidate sets
   ranker stage A: transformer over the coding introns of each candidate (5 fold models)
   ranker stage B: per-gene top 50 of stage A, ESM-2 protein features + XGBoost (3 seeds)
-  isotonic calibration -> every CDS with probability >= 0.249 is output
+  isotonic calibration -> every CDS with probability >= t is output (t: label-free expected-F1 threshold)
 ```
 
 - **Splice-site network.** A frozen SpliceAI-10k model sets the number of candidate sites per region. A long-context
@@ -33,18 +33,21 @@ gene region (DNA sequence + strand)
   keep the reading frame open across exons (beam 64).
 - **Ranker.** Stage A scores all candidates. Stage B reranks the 50 best candidates of each gene with features of
   their proteins from the protein language model ESM-2. Isotonic regression on held-out chromosome 19 turns the
-  scores into probabilities. The threshold 0.249 is the step of the isotonic map with the highest F1 score on
-  chromosome 19.
+  scores into probabilities. Each gene receives every CDS with probability >= t, where t maximizes the expected F1
+  score computed from the probabilities themselves, so no annotation of the predicted genome is needed (on human,
+  t = 0.262, the same step that labels select on chromosome 19).
+- **Gene regions.** Training, calibration and prediction use the same regions: GENCODE gene clusters (same strand)
+  that contain a protein-coding gene, extended by 1 kb on both sides.
 
 ## Performance
 
 Human chromosomes 21 and 22 (held out from training), reference = complete CDS of protein-coding genes in
-GENCODE v49 and RefSeq NM_ (4,412 CDS in 663 genes), exact CDS match:
+GENCODE v49 and RefSeq NM_ (4,412 CDS in 663 genes), exact CDS match, gene regions = every GENCODE protein-coding gene:
 
 | output | predicted CDS | correct CDS | CDS recall | CDS precision | gene F1 | exon F1 |
 |---|---|---|---|---|---|---|
-| all CDS above the threshold | 2,185 | 1,169 | 26.5% | 53.5% | 83.5% | 79.1% |
-| most probable CDS per gene | 559 | 468 | 10.6% | 83.7% | 76.4% | 76.8% |
+| all CDS above the threshold | 1,782 | 1,055 | 23.9% | 59.2% | 84.9% | 78.3% |
+| most probable CDS per gene | 585 | 497 | 11.3% | 85.0% | 79.5% | 76.3% |
 
 ## Installation
 
@@ -63,11 +66,11 @@ pyfaidx 0.9, openspliceai 0.0.6 and transformers 5.12.
 
 ## Weights
 
-The trained weights (human, GENCODE v49 labels, 142 MB) are attached to the GitHub release as
-`isoproteus_weights_v0.1.0.tar.gz`. Unpack them in the repository root:
+The trained weights (human, GENCODE v49 labels, trained on protein-coding gene regions, 141 MB) are attached to the
+GitHub release as `isoproteus_weights_v0.2.0.tar.gz`. Unpack them in the repository root:
 
 ```bash
-tar xzf isoproteus_weights_v0.1.0.tar.gz      # creates weights/
+tar xzf isoproteus_weights_v0.2.0.tar.gz      # creates weights/
 (cd weights && sha256sum -c SHA256SUMS)
 ```
 
@@ -79,7 +82,9 @@ through `esm_model` in the config.
 Every script takes `--config <file.toml>`; `config/example.toml` is a template. The config sets:
 - `[paths]`: genome FASTA (with a `.fai` index), annotation GTF, RefSeq GTF (evaluation only), GTEx Snaptron junction
   table (training only) and the working directory;
-- `[run]`: window rule (`mane` for human GENCODE, `canonical` for annotations without MANE), chromosomes and CPU workers;
+- `[run]`: window rule (`protein_coding`, the default and the rule used for training: every annotated protein-coding
+  gene; `mane`: clusters with a MANE transcript of at least two exons; `canonical`: the same with Ensembl canonical
+  transcripts), chromosomes and CPU workers;
 - `[weights]`: one entry per weight file.
 
 Relative paths are resolved against the config file. Environment variables override any entry:
@@ -98,7 +103,7 @@ Each step writes per-chromosome files into `work_dir` and skips outputs that alr
 
 ```bash
 C=config/my_run.toml
-python scripts/make_windows.py   --config $C                 # gene regions (rule mane | canonical)
+python scripts/make_windows.py   --config $C                 # gene regions (rule protein_coding | mane | canonical)
 python scripts/build_features.py --config $C                 # encoders; GPU recommended
 python scripts/decode.py all     --config $C --workers 16    # both decoders, ORF step (CPU)
 python scripts/rank.py rows      --config $C                 # candidate union and ranker features (CPU)
@@ -108,13 +113,17 @@ python scripts/rank.py output    --config $C                 # GTF of the predic
 python scripts/predict.py        --config $C                 # or all of the above, chromosome by chromosome
 ```
 
+`rank.py output --threshold` sets the output threshold: `expected_f1` (default) is the label-free expected-F1
+threshold of the predicted chromosomes, `shipped` is the chromosome 19 threshold of the calibration file (0.26154),
+and a number sets it directly. The TSV lists every candidate scored by stage B with its margin and probability at full
+precision.
+
 Runtime: the CPU decoding steps take about 70 minutes per chromosome with 40 workers. `build_features` and stage B
 should run on a GPU.
 
-**Other species.** Point `genome_fasta` and `gencode_gtf` at the species and set `window_rule = "canonical"`, which
-seeds gene regions with protein-coding Ensembl canonical transcripts of at least two exons. The human weights are
-applied unchanged. For evaluation against RefSeq, `refseq_chrom` in `isoproteus/annotation.py` knows the chromosome
-accessions of human and mouse.
+**Other species.** Point `genome_fasta` and `gencode_gtf` at the species; the rule `protein_coding` needs only the
+`gene_type` of the annotation. The human weights are applied unchanged. For evaluation against RefSeq, `refseq_chrom`
+in `isoproteus/annotation.py` knows the chromosome accessions of human and mouse.
 
 ## Evaluation
 
@@ -122,10 +131,10 @@ accessions of human and mouse.
 python scripts/evaluate.py --config $C --chroms chr21 chr22 [--gffcompare /path/to/gffcompare] [--predictor other.gtf]
 ```
 
-The script reports the threshold output (number of CDS, correct CDS, recall, precision, and exon, transcript and gene
-level sensitivity, precision and F1), the same output restricted to the most probable CDS per gene, the
-precision-recall sweep over the threshold and, optionally, gffcompare levels for IsoProteus and an external predictor
-on the same reference.
+The script reports the threshold output at the chromosome 19 threshold of the calibration file or at `--threshold`
+(number of CDS, correct CDS, recall, precision, and exon, transcript and gene level sensitivity, precision and F1), the
+same output restricted to the most probable CDS per gene, the precision-recall sweep over the threshold and,
+optionally, gffcompare levels for IsoProteus and an external predictor on the same reference.
 
 ## Training
 
@@ -138,7 +147,7 @@ Human: chromosomes 1 to 20 except 19 for training, chromosome 19 for validation 
 | 3 | `train_encoder.py usage --init <base>` | usage fine-tune, 3 epochs, lr 3e-4, with the competition loss |
 | 4 | `build_features.py --with-truth` | features with the usage encoder |
 | 5 | `build_features.py --with-truth --candidate-rule spliceai10k --no-usage --work-dir <dir>`, then `train_chain_decoder.py pretrain` | decoder pretraining, 20 epochs |
-| 6 | `train_chain_decoder.py finetune --init <pretrained>` | 5 epochs, lr 1e-4, input dropout 0.3 |
+| 6 | `train_chain_decoder.py finetune --init <pretrained>` | 5 epochs, lr 1e-4, input dropout 0.3, `--seed` (default 42) |
 | 7 | `decode.py cds_tokens --with-truth`, `train_cds_decoder.py` | CDS grammar decoder, 8 epochs, lr 3e-4 |
 | 8 | `train_orf.py tables / data / train` | learned ORF step, early stopping on chromosome 19 |
 | 9 | `train_event_usage.py` | event-usage head, 8 epochs, lr 1e-3 |

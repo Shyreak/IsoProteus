@@ -36,7 +36,7 @@ class Config:
     refseq_gtf: str = ""
     gtex_junctions: str = ""
     work_dir: str = "work"
-    window_rule: str = "mane"            # "mane" (human) or "canonical" (species without MANE, e.g. mouse)
+    window_rule: str = "protein_coding"  # "protein_coding" (default), "mane" or "canonical" (see annotation.gene_windows)
     chroms: list = field(default_factory=list)
     workers: int = 8
     weights: dict = field(default_factory=dict)
@@ -77,7 +77,7 @@ def load_config(path=None, **overrides):
     run = raw.get("run", {})
     cfg = Config(**{k: res(paths.get(k, "")) for k in PATH_KEYS if k != "work_dir"},
                  work_dir=res(paths.get("work_dir", "work")),
-                 window_rule=run.get("window_rule", "mane"), chroms=list(run.get("chroms", [])),
+                 window_rule=run.get("window_rule", "protein_coding"), chroms=list(run.get("chroms", [])),
                  workers=int(run.get("workers", 8)), weights={k: res(v) for k, v in weights.items()})
     for k, v in overrides.items():
         if v is not None:

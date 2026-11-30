@@ -5,10 +5,13 @@
   stage_a  stage-A neural ranker, mean of the five fold models                                      -> scoreA_<c>
   stage_b  stage B on the per-gene stage-A top 50: ESM-2 protein features, embedding heads, boosters,
            isotonic calibration (GPU recommended for ESM-2)                                         -> scoreB_<c>
-  output   threshold output (calibrated probability >= the chr19 threshold) as a GTF of CDS, plus a TSV of every
+  output   threshold output (calibrated probability >= t) as a GTF of CDS, plus a TSV of every
            stage-B candidate (stage-A score, stage-A rank, stage-B margin, probability, selected)
   all      rows, stage_a, stage_b, output
+           t (--threshold): expected_f1 (default) = the label-free plug-in expected-F1 threshold of the predicted
+           chromosomes (needs no annotation; 0.26154 on human), shipped = the chr19 threshold, or a number
 Usage: python scripts/rank.py <step> --config cfg.toml [--chroms ...] [--device cpu|cuda] [--out prefix]
+       [--threshold expected_f1|shipped|<float>]
 """
 import os
 import sys
@@ -43,9 +46,9 @@ def step_stage_b(cfg, wd, c, a):
     stage_b.apply_chrom(wd, c, w, device(a.device), esm_model=cfg.weights.get("esm_model"))
 
 
-def write_output(cfg, wd, chroms, prefix):
+def write_output(cfg, wd, chroms, prefix, rule="expected_f1"):
     """Threshold output of the given chromosomes -> <prefix>.gtf (selected CDS) and <prefix>.tsv (all candidates)."""
-    from isoproteus.metrics.cds import threshold_output, write_cds_gtf
+    from isoproteus.metrics.cds import expected_f1_threshold, threshold_output, write_cds_gtf
     from isoproteus.ranker.stage_b import cand, load_calibration
     cal = load_calibration(cfg.weight("calibration"))
     spans = annotation.load_gene_spans(cfg.gencode_gtf, chroms)
@@ -58,16 +61,21 @@ def write_output(cfg, wd, chroms, prefix):
         for k, zz, p in zip(B["keys"], B["z"], B["prob"]):
             prob[k] = float(p); z[k] = float(zz)
             rows.append((k, float(sA[k]), int(rk[k]), float(zz), float(p)))
-    byb, _ = threshold_output(prob, z, spans, cal["threshold"])
+    if rule == "expected_f1":
+        t, ef = expected_f1_threshold(prob.values())
+        log(f"label-free threshold {t:.5f} (expected F1 {ef:.3f}; chr19 threshold {cal['threshold']:.5f})")
+    else:
+        t = cal["threshold"] if rule == "shipped" else float(rule)
+    byb, _ = threshold_output(prob, z, spans, t)
     write_cds_gtf(prefix + ".gtf", byb, source="isoproteus", prob=prob)
     lab = dict(zip([r[0] for r in rows], annotation.assign_buckets([r[0] for r in rows], spans)))
     with open(prefix + ".tsv", "w") as fh:
         fh.write("chrom\tstrand\tcds_exons\tgene_bucket\tstageA_score\tstageA_rank\tstageB_margin\tprobability\tselected\n")
         for k, s, r, zz, p in rows:
             ex = ",".join(f"{x}-{y}" for x, y in k[2])
-            fh.write(f"{k[0]}\t{k[1]}\t{ex}\t{lab[k]}\t{s:.6g}\t{r}\t{zz:.6g}\t{p:.6g}\t{int(p >= cal['threshold'])}\n")
+            fh.write(f"{k[0]}\t{k[1]}\t{ex}\t{lab[k]}\t{s:.6g}\t{r}\t{zz!r}\t{p!r}\t{int(p >= t)}\n")   # full precision: the threshold lies on an isotonic step
     n = sum(len(v) for v in byb.values())
-    log(f"threshold {cal['threshold']:.5f}: {n:,} CDS in {len(byb):,} gene buckets -> {prefix}.gtf, {prefix}.tsv")
+    log(f"threshold {t:.5f}: {n:,} CDS in {len(byb):,} gene buckets -> {prefix}.gtf, {prefix}.tsv")
 
 
 def main():
@@ -76,13 +84,14 @@ def main():
     ap.add_argument("--device", help="torch device for stage A / stage B (default: cuda if available)")
     ap.add_argument("--with-truth", action="store_true", help="rows: add the GENCODE complete-CDS label (training)")
     ap.add_argument("--out", help="output: file prefix (default <work_dir>/prediction)")
+    ap.add_argument("--threshold", default="expected_f1", help="output: expected_f1 (default), shipped, or a number")
     a = ap.parse_args()
     cfg, wd, chroms = setup(a)
     steps = STEPS if a.step == "all" else (a.step,)
     fn = {"rows": step_rows, "stage_a": step_stage_a, "stage_b": step_stage_b}
     for s in steps:
         if s == "output":
-            write_output(cfg, wd, chroms, a.out or cfg.path("prediction"))
+            write_output(cfg, wd, chroms, a.out or cfg.path("prediction"), a.threshold)
             continue
         for c in chroms:
             log(f"== {s} {c}")
