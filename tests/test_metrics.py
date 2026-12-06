@@ -42,9 +42,15 @@ def test_budget_cds():
 def test_threshold_output():
     prob = {A: 0.5, B: 0.5, C: 0.1, D: 0.9}
     z = {A: 1.0, B: 2.0, C: -1.0, D: 3.0}
-    byb, top1 = M.threshold_output(prob, z, SPANS, 0.5)
-    assert byb == {"g1": {A, B}, "g3": {D}}
-    assert top1 == {"g1": {B}, "g3": {D}}                          # ties in prob broken by the margin
+    win = {A: "w1", B: "w1", C: "w1", D: "w2"}                     # A and B share a coding exon
+    byw, top1 = M.threshold_output(prob, z, win, 0.5)
+    assert byw == {"w1": {A, B}, "w2": {D}}
+    assert top1 == {"w1.g0": {B}, "w2.g0": {D}}                    # B has the larger margin; A overlaps it
+    assert M.by_gene_bucket(byw, SPANS) == {"g1": {A, B}, "g3": {D}}
+    assert M.exons_overlap(A, B) and not M.exons_overlap(A, C)
+    # two candidates of one window that do not overlap are two predicted genes
+    _, top2 = M.threshold_output({**prob, E: 0.6}, {**z, E: 1.5}, {**win, E: "w1"}, 0.5)
+    assert sorted(top2) == ["w1.g0", "w1.g1", "w2.g0"] and top2["w1.g1"] == {E}
     curve = M.threshold_sweep(prob, SPANS, {"g1": {A}}, [0.0, 0.5, 0.95])
     assert [r["n_pred"] for r in curve] == [4, 3, 0]
     assert M.tp_at_matched_n(curve, 3.5) == 1.0

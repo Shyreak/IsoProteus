@@ -1,10 +1,10 @@
-"""Stage A: one neural ranker over all CDS candidates of a gene bucket.
+"""Stage A: one neural ranker over all CDS candidates of an input window.
 
 Architecture (class Student; the architecture was first trained as a distillation student): the coding-intron candidate
 sites of a CDS are tokens (usage-encoder state 256 + 4 site logits / 10 + left / right flag, segment log-length,
 junction pair features, learned position), a CLS token carries the row features (features.COLS); 3-layer pre-norm
 transformer, d 128, 4 heads. Final system: label head only, BCE on the GENCODE complete-CDS label +
-per-bucket listwise softmax cross-entropy (positives uniform). The teacher / auxiliary heads (h_t, h_aux) are kept as
+per-window listwise softmax cross-entropy (positives uniform). The teacher / auxiliary heads (h_t, h_aux) are kept as
 modules so the released checkpoints load strictly; they are not trained or used.
 Training: five chromosome folds over chr1-20; fold f trains on the other folds minus one inner
 early-stopping chromosome and predicts fold f (out-of-fold scores for stage B); test chromosomes get the mean of the
@@ -53,8 +53,8 @@ class Student(nn.Module):
 
 
 class Data:
-    """One chromosome's rows (features.build_rows layout), batched by whole gene buckets (giant buckets split into
-    CHUNK-row chunks). d["locus"] must be the bucket id, sorted (rows are bucket-sorted by construction)."""
+    """One chromosome's rows (features.build_rows layout), batched by whole groups (giant groups split into
+    CHUNK-row chunks). d["locus"] must be the group id, sorted (rows are group-sorted by construction)."""
 
     def __init__(self, d, xmu, xsd):
         self.d = d
@@ -101,7 +101,7 @@ class Data:
 
 
 def as_bucket_rows(d):
-    """Rows file -> stage A input: group by gene bucket (locus_ids keeps the window index)."""
+    """Rows file -> stage A input: group by the rows' group field (locus_ids keeps the window index)."""
     if "locus_ids" not in d:
         d["locus_ids"] = d["locus"]; d["locus"] = d["bucket"]
     return d
@@ -115,7 +115,7 @@ def group_logsoftmax(s, grp, ng):
 
 
 def losses(out, b):
-    """Label head: BCE + per-bucket listwise CE (the teacher / auxiliary heads get no loss)."""
+    """Label head: BCE + per-group listwise CE (the teacher / auxiliary heads get no loss)."""
     gc = out[0]
     grp, ng = b["grp"], b["ng"]
     L = {"gc": F.binary_cross_entropy_with_logits(gc, b["y"])}
@@ -147,7 +147,7 @@ def predict(model, data, dev, max_chains=3072):
 
 
 def val_metric(data, s):
-    """Reference CDS in the per-bucket top 10 (early-stopping criterion)."""
+    """Reference CDS in the per-window top 10 (early-stopping criterion)."""
     y, tot = data.d["y"], 0
     for a, b in data.real_loci:
         tot += int(y[a:b][np.argsort(-s[a:b])[:10]].sum())
@@ -205,7 +205,7 @@ def train_fold(raw, tr, va, pred, ckpt_path, dev, epochs=6, lr=3e-4, max_chains=
             opt.step(); sched.step(); acc += float(tot.detach()); ns += 1
         sv = predict(model, data[va], dev, max_chains)
         vm = val_metric(data[va], sv); hist.append([ep, vm, acc / max(1, ns)])
-        log(f"  [{os.path.basename(ckpt_path)}] epoch {ep}: val {va} reference CDS in per-bucket top 10 = {vm:,}  "
+        log(f"  [{os.path.basename(ckpt_path)}] epoch {ep}: val {va} reference CDS in per-window top 10 = {vm:,}  "
             f"loss {acc / max(1, ns):.4f} [{time.time() - t0:.0f}s]")
         if vm > best:
             best = vm; torch.save({"model": model.state_dict(), "xmu": xmu, "xsd": xsd, "epoch": ep}, ckpt_path)

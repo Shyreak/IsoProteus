@@ -1,11 +1,11 @@
-"""Fit stage B (TOPN 50): ESM-2 outputs of the per-gene stage-A top 50, embedding heads in five
+"""Fit stage B (TOPN 60): ESM-2 outputs of the per-window stage-A top 60, embedding heads in five
 chromosome folds, three XGBoost seeds (early stopping on chr19 half A), isotonic calibration and the max-F1 threshold
 on chr19 half B.
 
 Needs rows_<c> (with labels) and OUT-OF-FOLD scoreA_<c> (scripts/train_ranker.py) for chr1-22 in the work dir.
 Writes <out>/head_f<f>.pt, stageB_seed<s>.json, calibration.pkl, and scoreB_<c> for chr19 and the test chromosomes.
 ESM-2 650M runs on the given device (GPU recommended).
-Usage: python scripts/train_stage_b.py --config cfg.toml --out ckpt_dir [--device cuda] [--topn 50]
+Usage: python scripts/train_stage_b.py --config cfg.toml --out ckpt_dir [--device cuda] [--topn 60]
 """
 import os
 import sys

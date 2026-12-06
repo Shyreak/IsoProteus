@@ -59,6 +59,17 @@ def save_pickle(obj, path):
     os.replace(tmp, path)
 
 
+def windows_of(wd, chroms):
+    """{cds: "<chrom>_w<locus>"} from the ranker rows: the input window a candidate was generated in. This is the
+    group the ranker and the output rule use; nothing outside the window enters it."""
+    win = {}
+    for c in chroms:
+        R = wd.load("rows", c)
+        for k, li in zip(R["keys"], R["locus"]):
+            win[k] = f"{c}_w{int(li)}"
+    return win
+
+
 def load_loci(wd, chrom, with_usage=False, keep_empty=True, require_chains=False):
     """Loci of a chromosome with the base-encoder features attached as ex["s1"] (decoder / CDS-decoder input), or the
     usage-encoder features if with_usage (event-usage head / ranker input). require_chains keeps only loci with truth

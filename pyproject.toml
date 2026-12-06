@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "isoproteus"
-version = "0.2.1"
+version = "0.3.0"
 description = "IsoProteus: ab initio deep learning prediction of multiple coding isoforms per gene from DNA sequence"
 requires-python = ">=3.11"
 license = {text = "MIT"}

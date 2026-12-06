@@ -5,8 +5,9 @@ Reports:
   - CDS TP@k (k 1, 2, 5, 10, 20, 50) for stage A alone and the full system (stage-B candidates first by margin, the
     rest in stage-A order), standard exon / transcript / gene metrics at k1 and k10
   - threshold output (main metric): CDS with calibrated probability >= t (the chr19 threshold of the calibration
-    file, or --threshold), standard metrics; same threshold with only the most probable CDS per gene bucket (margin
-    breaks the isotonic ties)
+    file, or --threshold), standard metrics; same threshold with the single-transcript output (one CDS per predicted
+    gene, taken per input window in order of the stage B margin with no coding-exon overlap). Both are assigned to
+    reference genes for the metrics, as the predictions of the compared tools are.
   - threshold sweep (precision-recall curve) and TP at matched numbers of output CDS (--matched-n)
   - optional gffcompare (--gffcompare-dir) of the threshold output, its top 1, and a predictor GTF (--predictor, e.g.
     Tiberius; also restricted to the input windows when windows_<c>.pkl exist)
@@ -22,6 +23,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from isoproteus import annotation  # noqa: E402
 from isoproteus.cli import log, parser, setup  # noqa: E402
+from isoproteus.io import windows_of  # noqa: E402
 from isoproteus.metrics import cds as M  # noqa: E402
 from isoproteus.ranker.stage_b import full_scores, load_calibration  # noqa: E402
 
@@ -59,7 +61,8 @@ def main():
     t = a.threshold if a.threshold is not None else cal["threshold"]
     spans = annotation.load_gene_spans(cfg.gencode_gtf, chroms)
     keysA, sA, sF, prob, z = collect(wd, chroms)
-    byb, top1 = M.threshold_output(prob, z, spans, t)
+    byw, top1w = M.threshold_output(prob, z, windows_of(wd, chroms), t)
+    byb, top1 = M.by_gene_bucket(byw, spans), M.by_gene_bucket(top1w, spans)
     res = {"chroms": list(chroms), "threshold": t, "topn": cal.get("topn")}
     truths = {}
     for scope in a.scopes:

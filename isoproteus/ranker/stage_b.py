@@ -1,14 +1,14 @@
-"""Stage B: protein language model features + gradient-boosted trees on the per-gene stage A top TOPN, isotonic
-calibration and the per-gene probability threshold.
+"""Stage B: protein language model features + gradient-boosted trees on the per-window stage A top TOPN, isotonic
+calibration and the probability threshold.
 
   ESM-2 650M per candidate protein (stop dropped; identical proteins run once): per-residue log-prob of the observed
   residue and the mean last-layer embedding (windows of 1,022 aa, stride 511, for longer proteins).
-  Protein features vs the bucket's stage A top 1 / top 5 (prot_feats) and an embedding head (MLP) trained
+  Protein features vs the window's stage A top 1 / top 5 (prot_feats) and an embedding head (MLP) trained
   out of fold over the five chromosome folds (fold mean on new data).
   XGBoost (fixed tree hyperparameters PRM, 3 seeds) on [stage A score, stage A rank, 12 protein features, head, head
   percentile]; trained on chr1-20 except chr19; chr19 genes split in halves: half A early stopping, half B calibration.
   Isotonic regression of the stage B margin on half B against the GENCODE label -> P(in GENCODE); threshold = argmax F1
-  over a quantile grid on half B (released weights: 0.26154).
+  over a quantile grid on half B (released weights: 0.26515).
 Stage A scores used for training must be out of fold (stage_a.train_folds), never in-sample.
 """
 import os
@@ -21,7 +21,7 @@ import torch.nn as nn
 
 from isoproteus import genome
 
-TOPN = 50                                  # final system; a top 100 gave no gain
+TOPN = 60                                  # per input window; an earlier system used 50 per gene bucket
 FOLDS = [[f"chr{i}" for i in range(1 + f, 21, 5)] for f in range(5)]
 FIT = [f"chr{i}" for i in range(1, 21) if i != 19]
 VAL = "chr19"
@@ -44,7 +44,7 @@ def log(*a):
 
 # ------------------------------------------------------------------ candidates
 def cand_from(rows, scoreA, topn=TOPN):
-    """Per-bucket stage A top-n rows."""
+    """Per-window stage A top-n rows."""
     assert len(scoreA["keys"]) == len(rows["keys"]) and scoreA["keys"][0] == rows["keys"][0]
     sc = np.asarray(scoreA["score"]).astype(np.float64); bk = rows["bucket"]
     o = np.lexsort((-sc, bk)); first = np.r_[0, np.flatnonzero(np.diff(bk[o])) + 1]

@@ -3,13 +3,14 @@
   rows     ranker rows: union of both decoders' CDS + sequence-only features (--with-truth adds the GENCODE label)
                                                                                                     -> rows_<c>
   stage_a  stage-A neural ranker, mean of the five fold models                                      -> scoreA_<c>
-  stage_b  stage B on the per-gene stage-A top 50: ESM-2 protein features, embedding heads, boosters,
+  stage_b  stage B on the per-window stage-A top 60: ESM-2 protein features, embedding heads, boosters,
            isotonic calibration (GPU recommended for ESM-2)                                         -> scoreB_<c>
-  output   threshold output (calibrated probability >= t) as a GTF of CDS, plus a TSV of every
-           stage-B candidate (stage-A score, stage-A rank, stage-B margin, probability, selected)
+  output   threshold output (calibrated probability >= t) as a GTF of CDS, a GTF of the single-transcript output
+           (one CDS per predicted gene), plus a TSV of every stage-B candidate (stage-A score, stage-A rank,
+           stage-B margin, probability, selected)
   all      rows, stage_a, stage_b, output
            t (--threshold): expected_f1 (default) = the label-free plug-in expected-F1 threshold of the predicted
-           chromosomes (needs no annotation; 0.26154 on human), shipped = the chr19 threshold, or a number
+           chromosomes (needs no annotation; 0.26515 on human), shipped = the chr19 threshold, or a number
 Usage: python scripts/rank.py <step> --config cfg.toml [--chroms ...] [--device cpu|cuda] [--out prefix]
        [--threshold expected_f1|shipped|<float>]
 """
@@ -19,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from isoproteus import annotation  # noqa: E402
 from isoproteus.cli import device, log, parser, setup  # noqa: E402
-from isoproteus.io import load_pickle  # noqa: E402
+from isoproteus.io import load_pickle, windows_of  # noqa: E402
 
 STEPS = ("rows", "stage_a", "stage_b", "output")
 
@@ -29,7 +30,7 @@ def step_rows(cfg, wd, c, a):
     truth = None
     if a.with_truth:
         truth = set().union(*annotation.load_cds_truth(cfg.gencode_gtf, (c,)).values())
-    d = build_rows(wd, c, annotation.load_gene_spans(cfg.gencode_gtf, (c,)), load_pickle(cfg.weight("orf_tables")), truth)
+    d = build_rows(wd, c, load_pickle(cfg.weight("orf_tables")), truth)
     log(c, f"{len(d['keys']):,} CDS candidates, {int(d['X'][:, 0].sum()):,} from the CDS decoder, "
            f"{int(d['X'][:, 7].sum()):,} from the chain pool")
 
@@ -47,16 +48,17 @@ def step_stage_b(cfg, wd, c, a):
 
 
 def write_output(cfg, wd, chroms, prefix, rule="expected_f1"):
-    """Threshold output of the given chromosomes -> <prefix>.gtf (selected CDS) and <prefix>.tsv (all candidates)."""
+    """Threshold output of the given chromosomes -> <prefix>.gtf (selected CDS), <prefix>_top1.gtf (one CDS per
+    predicted gene) and <prefix>.tsv (all candidates)."""
     from isoproteus.metrics.cds import expected_f1_threshold, threshold_output, write_cds_gtf
-    from isoproteus.ranker.stage_b import cand, load_calibration
+    from isoproteus.ranker.stage_b import TOPN, cand, load_calibration
     cal = load_calibration(cfg.weight("calibration"))
-    spans = annotation.load_gene_spans(cfg.gencode_gtf, chroms)
+    win = windows_of(wd, chroms)
     prob, z, rows = {}, {}, []
     for c in chroms:
         A = wd.load("scoreA", c); B = wd.load("scoreB", c)
         sA = dict(zip(A["keys"], A["score"]))
-        cd = cand(wd, c, int(cal.get("topn", 50)))
+        cd = cand(wd, c, int(cal.get("topn", TOPN)))
         rk = dict(zip(cd["keys"], cd["rank"]))
         for k, zz, p in zip(B["keys"], B["z"], B["prob"]):
             prob[k] = float(p); z[k] = float(zz)
@@ -66,16 +68,17 @@ def write_output(cfg, wd, chroms, prefix, rule="expected_f1"):
         log(f"label-free threshold {t:.5f} (expected F1 {ef:.3f}; chr19 threshold {cal['threshold']:.5f})")
     else:
         t = cal["threshold"] if rule == "shipped" else float(rule)
-    byb, _ = threshold_output(prob, z, spans, t)
-    write_cds_gtf(prefix + ".gtf", byb, source="isoproteus", prob=prob)
-    lab = dict(zip([r[0] for r in rows], annotation.assign_buckets([r[0] for r in rows], spans)))
+    byw, top1 = threshold_output(prob, z, win, t)
+    write_cds_gtf(prefix + ".gtf", byw, source="isoproteus", prob=prob)
+    write_cds_gtf(prefix + "_top1.gtf", top1, source="isoproteus", prob=prob)
     with open(prefix + ".tsv", "w") as fh:
-        fh.write("chrom\tstrand\tcds_exons\tgene_bucket\tstageA_score\tstageA_rank\tstageB_margin\tprobability\tselected\n")
+        fh.write("chrom\tstrand\tcds_exons\twindow\tstageA_score\tstageA_rank\tstageB_margin\tprobability\tselected\n")
         for k, s, r, zz, p in rows:
             ex = ",".join(f"{x}-{y}" for x, y in k[2])
-            fh.write(f"{k[0]}\t{k[1]}\t{ex}\t{lab[k]}\t{s:.6g}\t{r}\t{zz!r}\t{p!r}\t{int(p >= t)}\n")   # full precision: the threshold lies on an isotonic step
-    n = sum(len(v) for v in byb.values())
-    log(f"threshold {t:.5f}: {n:,} CDS in {len(byb):,} gene buckets -> {prefix}.gtf, {prefix}.tsv")
+            fh.write(f"{k[0]}\t{k[1]}\t{ex}\t{win[k]}\t{s:.6g}\t{r}\t{zz!r}\t{p!r}\t{int(p >= t)}\n")   # full precision: the threshold lies on an isotonic step
+    n = sum(len(v) for v in byw.values())
+    log(f"threshold {t:.5f}: {n:,} CDS in {len(byw):,} windows ({len(top1):,} predicted genes) -> {prefix}.gtf, "
+        f"{prefix}_top1.gtf, {prefix}.tsv")
 
 
 def main():

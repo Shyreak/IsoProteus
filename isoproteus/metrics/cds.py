@@ -9,6 +9,8 @@ only, with exact coordinates.
 Main metric: the threshold output (calibrated probability >= t per CDS), threshold_output(); systems are compared by
 TP at a matched number of output CDS over a threshold sweep (threshold_sweep, tp_at_matched_n).
 Fixed-budget metric: TP@k over the first k distinct CDS per gene bucket (budget_cds).
+Predictions are grouped by input window; the evaluation assigns them to reference genes (by_gene_bucket), as it does
+for the compared tools.
 """
 import gzip
 from collections import defaultdict
@@ -86,18 +88,42 @@ def expected_f1_threshold(probs):
     return float(p[last[i]]), float(ef[i])
 
 
-def threshold_output(prob, z, spans, threshold):
-    """Final output rule: per gene bucket, every CDS with calibrated probability >= threshold.
-    prob, z: {cds: calibrated probability}, {cds: stage B margin}. Returns ({bucket: {cds}}, {bucket: {top-1 cds}});
-    the top 1 per bucket is ranked by the margin (the isotonic map has ties)."""
+def exons_overlap(a, b):
+    """True if a coding exon of CDS key a overlaps a coding exon of CDS key b (same chromosome and strand)."""
+    return any(x <= d and c <= y for x, y in a[2] for c, d in b[2])
+
+
+def nonoverlap(cands):
+    """cands: [(margin, cds)] of one window. Keeps candidates in order of the margin, skipping a candidate whose
+    coding exons overlap one already kept, so that each kept CDS stands for one predicted gene."""
+    kept = []
+    for _, k in sorted(cands, key=lambda v: -v[0]):
+        if not any(exons_overlap(k, q) for q in kept):
+            kept.append(k)
+    return kept
+
+
+def threshold_output(prob, z, window, threshold):
+    """Final output rule: per input window, every CDS with calibrated probability >= threshold.
+    prob, z: {cds: calibrated probability}, {cds: stage B margin}; window: {cds: input window id}.
+    Returns ({window: {cds}}, {"<window>.g<i>": {cds}}); the second is the single-transcript output, one CDS per
+    predicted gene by nonoverlap() above."""
     sel = sorted(k for k, p in prob.items() if p >= threshold)
-    lab = assign_buckets(sel, spans)
-    byb, best = {}, {}
-    for k, b in zip(sel, lab):
-        byb.setdefault(b, set()).add(k)
-        if b not in best or z[k] > z[best[b]]:
-            best[b] = k
-    return byb, {b: {k} for b, k in best.items()}
+    byw = {}
+    for k in sel:
+        byw.setdefault(window[k], set()).add(k)
+    top1 = {f"{w}.g{i}": {k} for w, v in byw.items() for i, k in enumerate(nonoverlap([(z[q], q) for q in v]))}
+    return byw, top1
+
+
+def by_gene_bucket(pred, spans):
+    """Evaluation grouping: {bucket: {cds}} of the predictions in pred ({group: {cds}} or a set of CDS), assigned to
+    the reference gene they overlap most, as the predictions of the compared tools are."""
+    ks = sorted(pred if isinstance(pred, (set, frozenset, list)) else set().union(*pred.values()) if pred else set())
+    out = {}
+    for k, b in zip(ks, assign_buckets(ks, spans)):
+        out.setdefault(b, set()).add(k)
+    return out
 
 
 def threshold_sweep(prob, spans, truth_by_gene, thresholds):

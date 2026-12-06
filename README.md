@@ -19,7 +19,7 @@ gene region (DNA sequence + strand)
   CDS level:        CDS grammar decoder -> complete CDS under reading-frame constraints
   v  union of both candidate sets
   ranker stage A: transformer over the coding introns of each candidate (5 fold models)
-  ranker stage B: per-gene top 50 of stage A, ESM-2 protein features + XGBoost (3 seeds)
+  ranker stage B: per-window top 60 of stage A, ESM-2 protein features + XGBoost (3 seeds)
   isotonic calibration -> every CDS with probability >= t is output (t: label-free expected-F1 threshold)
 ```
 
@@ -31,11 +31,12 @@ gene region (DNA sequence + strand)
   splicing outside the coding region.
 - **CDS level.** A CDS grammar decoder builds complete CDS from start codons, donors and acceptors, with masks that
   keep the reading frame open across exons (beam 64).
-- **Ranker.** Stage A scores all candidates. Stage B reranks the 50 best candidates of each gene with features of
-  their proteins from the protein language model ESM-2. Isotonic regression on held-out chromosome 19 turns the
-  scores into probabilities. Each gene receives every CDS with probability >= t, where t maximizes the expected F1
+- **Ranker.** Stage A scores all candidates. Stage B reranks the 60 best candidates of each input window with
+  features of their proteins from the protein language model ESM-2. Isotonic regression on held-out chromosome 19
+  turns the scores into probabilities. Every CDS with probability >= t is output, where t maximizes the expected F1
   score computed from the probabilities themselves, so no annotation of the predicted genome is needed (on human,
-  t = 0.262, the same step that labels select on chromosome 19).
+  t = 0.265, the same step that labels select on chromosome 19). Candidates are grouped by the input window
+  throughout, so prediction uses only the given region and its strand.
 - **Gene regions.** Training, calibration and prediction use the same regions: GENCODE gene clusters (same strand)
   that contain a protein-coding gene, extended by 1 kb on both sides.
 
@@ -46,8 +47,12 @@ GENCODE v49 and RefSeq NM_ (4,412 CDS in 663 genes), exact CDS match, gene regio
 
 | output | predicted CDS | correct CDS | CDS recall | CDS precision | gene F1 | exon F1 |
 |---|---|---|---|---|---|---|
-| all CDS above the threshold | 1,782 | 1,055 | 23.9% | 59.2% | 84.9% | 78.3% |
-| most probable CDS per gene | 585 | 497 | 11.3% | 85.0% | 79.5% | 76.3% |
+| all CDS above the threshold | 1,762 | 1,045 | 23.7% | 59.3% | 85.2% | 79.1% |
+| one CDS per predicted gene | 596 | 504 | 11.4% | 84.6% | 80.1% | 77.0% |
+
+The second row is the single-transcript output: within each window, candidates are taken in order of the stage B
+margin and kept if none of their coding exons overlaps a candidate already kept, so each one stands for one predicted
+gene. Predictions are assigned to reference genes for the metrics, as the predictions of compared tools are.
 
 ## Installation
 
@@ -67,10 +72,10 @@ pyfaidx 0.9, openspliceai 0.0.6 and transformers 5.12.
 ## Weights
 
 The trained weights (human, GENCODE v49 labels, trained on protein-coding gene regions, 141 MB) are attached to the
-GitHub release as `isoproteus_weights_v0.2.0.tar.gz`. Unpack them in the repository root:
+GitHub release as `isoproteus_weights_v0.3.0.tar.gz`. Unpack them in the repository root:
 
 ```bash
-tar xzf isoproteus_weights_v0.2.0.tar.gz      # creates weights/
+tar xzf isoproteus_weights_v0.3.0.tar.gz      # creates weights/
 (cd weights && sha256sum -c SHA256SUMS)
 ```
 
@@ -114,7 +119,7 @@ python scripts/predict.py        --config $C                 # or all of the abo
 ```
 
 `rank.py output --threshold` sets the output threshold: `expected_f1` (default) is the label-free expected-F1
-threshold of the predicted chromosomes, `shipped` is the chromosome 19 threshold of the calibration file (0.26154),
+threshold of the predicted chromosomes, `shipped` is the chromosome 19 threshold of the calibration file (0.26515),
 and a number sets it directly. The TSV lists every candidate scored by stage B with its margin and probability at full
 precision.
 
@@ -136,7 +141,7 @@ python scripts/evaluate.py --config $C --chroms chr21 chr22 [--gffcompare /path/
 
 The script reports the threshold output at the chromosome 19 threshold of the calibration file or at `--threshold`
 (number of CDS, correct CDS, recall, precision, and exon, transcript and gene level sensitivity, precision and F1), the
-same output restricted to the most probable CDS per gene, the precision-recall sweep over the threshold and,
+the single-transcript output of the same threshold, the precision-recall sweep over the threshold and,
 optionally, gffcompare levels for IsoProteus and an external predictor on the same reference.
 
 ## Training

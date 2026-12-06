@@ -3,7 +3,8 @@
 Runs the step scripts in order (each skips outputs that already exist, so an interrupted run resumes):
   make_windows.py, build_features.py, decode.py all, rank.py rows / stage_a / stage_b / output
 Usage: python scripts/predict.py --config cfg.toml [--chroms ...] [--workers n] [--device cuda] [--out prefix]
-Output: <work_dir>/* intermediates, <prefix>.gtf (threshold output) and <prefix>.tsv (all stage-B candidates)
+Output: <work_dir>/* intermediates, <prefix>.gtf (threshold output), <prefix>_top1.gtf (one CDS per predicted
+gene) and <prefix>.tsv (all stage-B candidates)
 """
 import os
 import subprocess

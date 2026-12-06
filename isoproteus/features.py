@@ -19,7 +19,7 @@ Columns:
   cds_*     log CDS length, # coding exons, single-exon flag, log first / last coding exon length (transcript order),
             Kozak PWM (-6..+5), -3 A/G, +4 G, mean codon log-odds (learned ORF step tables), start-token features of the CDS grammar decoder
             (cds_sfeat0-5; NaN if the start is not a start token)
-  *_dmax / *_pct  per gene bucket: x - bucket max and bucket percentile of REL
+  *_dmax / *_pct  per input window: x - window max and window percentile of REL
 Tokens (stage A ranker input): per CDS the candidate sites of its coding introns (index into emb / sfeat = usage
 encoder state, 4 site logits / 10, left / right flag), segment log-lengths and junction pair features.
 """
@@ -221,10 +221,13 @@ def assemble(keys, loc, bucket, y, Xsrc, loci_usage):
             "pair": np.array(pair, np.float32).reshape(-1, 5), "off": np.array(off, np.int64)}
 
 
-def build_rows(wd, chrom, gene_spans, orf_tables, truth_keys=None, save=True):
+def build_rows(wd, chrom, orf_tables, truth_keys=None, save=True, gene_spans=None):
     """Ranker rows of a chromosome from the WorkDir files (loci, enc_usage, chains, orf, cds_tokens, cds_pool, eupair).
-    gene_spans: annotation.load_gene_spans of the chromosome; orf_tables: the learned ORF step tables dict (codon, pwm);
-    truth_keys: set of reference CDS (training label, GENCODE complete CDS) or None (y = 0).
+    orf_tables: the learned ORF step tables dict (codon, pwm); truth_keys: set of reference CDS (training label,
+    GENCODE complete CDS) or None (y = 0). Candidates are grouped by their input window (the locus index of the
+    decoders), which is the group of the relative columns, of the stage A listwise loss and of the stage B shortlist.
+    gene_spans (annotation.load_gene_spans) restores an earlier grouping by the overlapping GENCODE gene, which the
+    system no longer uses because it reads annotation beyond the given window.
     Writes wd "rows_<chrom>.pkl" unless save is False; returns the dict."""
     from isoproteus.io import load_loci
     loci = load_loci(wd, chrom, with_usage=True)
@@ -232,8 +235,11 @@ def build_rows(wd, chrom, gene_spans, orf_tables, truth_keys=None, save=True):
     assert len(tokens) == len(loci), chrom
     cand = candidates(loci, wd.load("chains", chrom), wd.load("orf", chrom), wd.load("cds_pool", chrom), chrom)
     keys, Xsrc, locs = source_rows(cand, tokens, wd.load("eupair", chrom), orf_tables)
-    lab = assign_buckets(keys, gene_spans)
-    bid = {b: i for i, b in enumerate(sorted(set(lab)))}; bk = np.array([bid[b] for b in lab], np.int64)
+    if gene_spans is None:
+        bk = np.asarray(locs, np.int64)
+    else:
+        lab = assign_buckets(keys, gene_spans)
+        bid = {b: i for i, b in enumerate(sorted(set(lab)))}; bk = np.array([bid[b] for b in lab], np.int64)
     T = truth_keys or set()
     y = np.array([k in T for k in keys], np.int8)
     d = assemble(keys, locs, bk, y, Xsrc, loci)
